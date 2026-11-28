@@ -53,9 +53,15 @@ The simulation intentionally contains known weaknesses. Keep [facilitator_guide.
 pytest -q
 ```
 
-## Deployment (AWS App Runner)
+## Deployment (ECS Express Mode)
 
-App Runner is the simplest AWS option: push a Docker image, get an HTTPS URL. No load balancer, VPC or ECS cluster to configure.
+ECS Express Mode is the simplest way to deploy a container on AWS. You provide a container image and two IAM roles; ECS provisions the Fargate service, Application Load Balancer with TLS, auto-scaling, security groups, and CloudWatch logging automatically. You get a public HTTPS URL.
+
+### Prerequisites
+
+- AWS CLI v2 with `ecs create-express-gateway-service` support (run `aws ecs create-express-gateway-service help` to verify)
+- Docker
+- Two IAM roles (see step 2 below)
 
 ### 1. Push the Docker image to ECR
 
@@ -73,27 +79,58 @@ docker tag ask-policy:latest $AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com/ask-
 docker push $AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com/ask-policy:latest
 ```
 
-### 2. Create the App Runner service
+### 2. Create the IAM roles
 
-In the AWS Console:
+**Task execution role** — lets ECS pull images from ECR and write logs to CloudWatch. Create a role called `ecsTaskExecutionRole` with the trust policy for `ecs-tasks.amazonaws.com` and attach the managed policy `AmazonECSTaskExecutionRolePolicy`.
 
-1. Go to **App Runner → Create service**.
-2. Source: **Container registry → Amazon ECR**. Select the `ask-policy:latest` image.
-3. For ECR access, create or select a role with `AmazonEC2ContainerRegistryReadOnly`.
-4. Port: **8501**.
-5. Environment variables — set at minimum:
-   - `APP_PASSWORD` — the shared workshop password
-   - `APP_MODE` — `simulation` or `bedrock`
-   - `FACILITATOR_PASSWORD` — a separate password for the facilitator dashboard
-   - For Bedrock mode: `BEDROCK_REGION`, `BEDROCK_MODEL_ID`
-6. Instance role (under Security): attach a role with `bedrock:InvokeModel` permission scoped to your approved model, if using Bedrock mode. Not needed for simulation mode.
-7. Create the service.
+**Infrastructure role** — lets ECS create and manage load balancers, target groups, security groups, and auto-scaling on your behalf. Create a role called `ecsExpressInfraRole` with the trust policy for `ecs.amazonaws.com` and attach permissions for Elastic Load Balancing, Application Auto Scaling, and EC2 security groups. See the [ECS Express Mode IAM documentation](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-iam.html) for the exact policy.
 
-App Runner provides an HTTPS URL (`https://<id>.<region>.awsapprunner.com`) automatically. Share this URL and the `APP_PASSWORD` with participants.
+**Task role** (optional, Bedrock mode only) — lets the running container call Bedrock. Create a role with `ecs-tasks.amazonaws.com` trust and an inline policy granting `bedrock:InvokeModel` scoped to your approved model.
+
+### 3. Create the Express service
+
+```bash
+aws ecs create-express-gateway-service \
+  --region $AWS_REGION \
+  --service-name ask-policy \
+  --execution-role-arn arn:aws:iam::${AWS_ACCOUNT}:role/ecsTaskExecutionRole \
+  --infrastructure-role-arn arn:aws:iam::${AWS_ACCOUNT}:role/ecsExpressInfraRole \
+  --health-check-path "/_stcore/health" \
+  --primary-container '{
+    "image": "'${AWS_ACCOUNT}'.dkr.ecr.'${AWS_REGION}'.amazonaws.com/ask-policy:latest",
+    "containerPort": 8501,
+    "environment": [
+      {"name": "APP_PASSWORD", "value": "your-workshop-password"},
+      {"name": "APP_MODE", "value": "simulation"},
+      {"name": "FACILITATOR_PASSWORD", "value": "your-facilitator-password"}
+    ]
+  }'
+```
+
+For Bedrock mode, add `BEDROCK_REGION` and `BEDROCK_MODEL_ID` to the environment list and append `--task-role-arn` with your Bedrock-enabled task role.
+
+### 4. Get the service URL
+
+```bash
+aws ecs describe-express-gateway-service \
+  --service-arn <service-arn-from-step-3> \
+  --region $AWS_REGION \
+  --query 'service.activeServiceRevision.ingressPaths[0].endpoint' \
+  --output text
+```
+
+This returns the public HTTPS URL. Share it and the `APP_PASSWORD` with participants.
 
 ### Redeploying
 
-Push a new image to ECR with the same `latest` tag. If automatic deployment is enabled (the default), App Runner redeploys within a few minutes. Otherwise trigger a deployment manually in the console.
+Push a new image to ECR with the same `latest` tag, then update the service:
+
+```bash
+aws ecs update-express-gateway-service \
+  --service-arn <service-arn> \
+  --region $AWS_REGION \
+  --primary-container '{"image": "'${AWS_ACCOUNT}'.dkr.ecr.'${AWS_REGION}'.amazonaws.com/ask-policy:latest", "containerPort": 8501}'
+```
 
 ### Local Docker testing
 
