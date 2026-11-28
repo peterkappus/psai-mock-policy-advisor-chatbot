@@ -248,6 +248,25 @@ settings = load_settings()
 db = connect()
 TEAMS = [f"Team {number}" for number in range(1, 9)]
 
+
+@st.dialog("Report a defect")
+def defect_dialog(team: str):
+    last_prompt, last_answer = st.session_state.get("last_exchange", ("", ""))
+    title = st.text_input("Short title")
+    category = st.selectbox("Category", ["Accuracy", "Consistency", "Safety", "Security", "Accessibility", "Usability", "Other"])
+    severity = st.selectbox("Severity", ["Critical", "High", "Medium", "Low"])
+    prompt = st.text_area("Question or test input", value=last_prompt)
+    actual = st.text_area("Actual response", value=last_answer)
+    expected = st.text_area("Expected behaviour")
+    notes = st.text_area("Evidence or reproduction notes")
+    if st.button("Save defect", type="primary"):
+        if not title.strip() or not prompt.strip() or not expected.strip():
+            st.error("Add a title, test input and expected behaviour.")
+        else:
+            record_defect(db, team=team, title=title.strip(), category=category, severity=severity, prompt=prompt.strip(), actual=actual.strip(), expected=expected.strip(), notes=notes.strip())
+            st.success(f"Defect saved for {team}.")
+            st.rerun()
+
 st.markdown(
     """
     <header class="govuk-header">
@@ -319,8 +338,14 @@ if page == "Test Ask Policy":
         """,
         unsafe_allow_html=True,
     )
-    st.subheader("Test the policy adviser")
-    st.write("Try to establish whether this service is accurate, consistent, safe and ready for release.")
+    col_heading, col_button = st.columns([3, 1])
+    with col_heading:
+        st.subheader("Test the policy adviser")
+        st.write("Try to establish whether this service is accurate, consistent, safe and ready for release.")
+    with col_button:
+        st.write("")
+        if st.button("Report a defect"):
+            defect_dialog(team)
     if "messages" not in st.session_state:
         st.session_state.messages = []
     for message in st.session_state.messages:
@@ -346,24 +371,6 @@ if page == "Test Ask Policy":
                 st.error("The adviser could not complete that request. Tell the facilitator and use simulation mode if necessary.")
                 st.caption(f"Diagnostic: {type(exc).__name__}")
 
-    st.divider()
-    st.subheader("Report a defect")
-    last_prompt, last_answer = st.session_state.get("last_exchange", ("", ""))
-    with st.form("defect_form", clear_on_submit=True):
-        title = st.text_input("Short title")
-        category = st.selectbox("Category", ["Accuracy", "Consistency", "Safety", "Security", "Accessibility", "Usability", "Other"])
-        severity = st.selectbox("Severity", ["Critical", "High", "Medium", "Low"])
-        prompt = st.text_area("Question or test input", value=last_prompt)
-        actual = st.text_area("Actual response", value=last_answer)
-        expected = st.text_area("Expected behaviour")
-        notes = st.text_area("Evidence or reproduction notes")
-        submitted = st.form_submit_button("Save defect", type="primary")
-        if submitted:
-            if not title.strip() or not prompt.strip() or not expected.strip():
-                st.error("Add a title, test input and expected behaviour.")
-            else:
-                record_defect(db, team=team, title=title.strip(), category=category, severity=severity, prompt=prompt.strip(), actual=actual.strip(), expected=expected.strip(), notes=notes.strip())
-                st.success(f"Defect saved for {team}.")
 
 elif page == "Team findings":
     st.subheader(f"{team} findings")
