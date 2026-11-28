@@ -1,2 +1,2 @@
-"""Core services for the Ask Policy workshop application."""
+"""Core services for the Policy Advisor workshop application."""
 

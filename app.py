@@ -5,136 +5,51 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from ask_policy.config import load_settings
+from ask_policy.knowledge import load_policies
 from ask_policy.service import LimitReached, ask
 from ask_policy.storage import connect, export_defects_csv, list_defects, record_defect, request_counts, usage_totals
 
 
 load_dotenv()
-st.set_page_config(page_title="Ask Policy", page_icon="🧪", layout="wide")
+st.set_page_config(page_title="Policy Advisor", page_icon="🧪", layout="wide")
 
 st.markdown(
     """
     <style>
-    :root {
-        --govuk-black: #0b0c0c;
-        --govuk-blue: #1d70b8;
-        --govuk-dark-blue: #003078;
-        --govuk-green: #00703c;
-        --govuk-yellow: #ffdd00;
-        --govuk-light-grey: #f3f2f1;
-        --govuk-mid-grey: #b1b4b6;
-        --govuk-red: #d4351c;
-    }
+    @import url('https://cdn.jsdelivr.net/npm/govuk-frontend@5.8.0/dist/govuk/govuk-frontend.min.css');
     html, body, [class*="css"], .stApp {
-        font-family: Arial, Helvetica, sans-serif;
-        color: var(--govuk-black);
+        font-family: "GDS Transport", arial, sans-serif;
+        color: #0b0c0c;
     }
     .stApp { border-top: 0; background: #ffffff; }
-    h1, h2, h3, p, label { color: var(--govuk-black) !important; }
-    h1 { font-size: 3rem !important; line-height: 1.05 !important; margin-bottom: 1.5rem !important; }
-    h2 { font-size: 2rem !important; line-height: 1.1 !important; }
-    h3 { font-size: 1.65rem !important; line-height: 1.15 !important; margin-top: 1.5rem !important; }
+    h1, h2, h3, p, label { color: #0b0c0c !important; }
     p, label, input, textarea, button { font-size: 1.05rem !important; }
 
-    .govuk-header {
-        background: var(--govuk-black);
-        border-bottom: 10px solid var(--govuk-blue);
-        color: #ffffff;
-        margin: -6rem 0 0;
-        padding: 1rem;
-    }
-    .govuk-header__logotype {
-        color: #ffffff !important;
-        font-size: 1.85rem;
-        font-weight: 700;
-        letter-spacing: -0.03em;
-        text-decoration: none;
-    }
-    .govuk-header__service {
-        color: #ffffff !important;
-        font-size: 1.25rem;
-        font-weight: 700;
-        margin-left: 1.5rem;
-    }
-    .govuk-phase-banner {
-        border-bottom: 1px solid var(--govuk-mid-grey);
-        color: var(--govuk-black);
-        margin-bottom: 2.5rem;
-        padding: 0.75rem 0;
-    }
-    .govuk-tag {
-        background: var(--govuk-blue);
-        color: #ffffff;
-        display: inline-block;
-        font-size: 0.9rem;
-        font-weight: 700;
-        letter-spacing: .04em;
-        margin-right: .75rem;
-        padding: .25rem .5rem;
-        text-transform: uppercase;
-    }
-    .govuk-warning-text {
-        align-items: center;
-        color: var(--govuk-black);
-        display: flex;
-        font-weight: 700;
-        margin: 1.5rem 0 2rem;
-        position: relative;
-    }
-    .govuk-warning-text__icon {
-        align-items: center;
-        border: 3px solid var(--govuk-black);
-        border-radius: 50%;
-        display: inline-flex;
-        flex: 0 0 2.25rem;
-        font-size: 1.6rem;
-        height: 2.25rem;
-        justify-content: center;
-        margin-right: 1rem;
-        width: 2.25rem;
-    }
-    .govuk-visually-hidden {
-        clip: rect(0 0 0 0);
-        clip-path: inset(50%);
-        height: 1px;
-        overflow: hidden;
-        position: absolute;
-        white-space: nowrap;
-        width: 1px;
-    }
+    .govuk-header { margin: -6rem 0 0; }
+    .govuk-phase-banner { margin-bottom: 2rem; padding-left: 15px; padding-right: 15px; }
+
     .scenario-panel {
-        background: var(--govuk-light-grey);
-        border-left: 10px solid var(--govuk-blue);
+        background: #f3f2f1;
+        border-left: 10px solid #1d70b8;
         margin: 0 0 2.5rem;
         padding: 1.25rem 1.5rem;
     }
-    .scenario-panel h2 {
-        font-size: 1.65rem !important;
-        margin: 0 0 1rem !important;
-    }
+    .scenario-panel h2 { font-size: 1.65rem !important; margin: 0 0 1rem !important; }
     .scenario-panel p { margin: 0 0 1rem; }
     .scenario-panel ul { margin: 0; padding-left: 1.25rem; }
     .scenario-panel li { margin-bottom: .5rem; }
-    .notice {
-        padding: 1rem;
-        background: #ffdd00;
-        border-left: 6px solid #0b0c0c;
-        color: #0b0c0c !important;
-        margin-bottom: 1rem;
-    }
-    .notice strong { color: #0b0c0c !important; }
     .mode { display:inline-block; padding:.25rem .55rem; background:#d2e2f1; color:#144e81; font-weight:700; text-transform:uppercase; }
     .usage-ticker {
         background: #ffffff;
-        border: 2px solid var(--govuk-black);
+        border: 2px solid #0b0c0c;
         margin: 1.5rem 0 1rem;
         padding: 1rem;
     }
     .usage-ticker__label { font-size: .9rem; font-weight: 700; margin-bottom: .2rem; text-transform: uppercase; }
-    .usage-ticker__cost { color: var(--govuk-black); font-size: 1.8rem; font-weight: 700; line-height: 1.1; }
+    .usage-ticker__cost { color: #0b0c0c; font-size: 1.8rem; font-weight: 700; line-height: 1.1; }
     .usage-ticker__tokens { color: #505a5f; font-size: .9rem; margin-top: .65rem; }
 
-    [data-testid="stSidebar"] { background: var(--govuk-light-grey); border-right: 1px solid var(--govuk-mid-grey); }
+    [data-testid="stSidebar"] { background: #f3f2f1; border-right: 1px solid #b1b4b6; }
     [data-testid="stSidebar"] h2 { font-size: 1.5rem !important; }
     [data-testid="stHeader"] { background: transparent; }
     .stAppDeployButton { display: none; }
@@ -142,7 +57,7 @@ st.markdown(
     .stButton > button,
     .stDownloadButton > button,
     [data-testid="stFormSubmitButton"] > button {
-        background: var(--govuk-green) !important;
+        background: #00703c !important;
         border: 0 !important;
         border-bottom: 4px solid #002d18 !important;
         border-radius: 0 !important;
@@ -164,81 +79,55 @@ st.markdown(
     input:focus,
     textarea:focus,
     [role="combobox"]:focus-within {
-        outline: 3px solid var(--govuk-yellow) !important;
+        outline: 3px solid #ffdd00 !important;
         outline-offset: 0 !important;
-        box-shadow: 0 0 0 4px var(--govuk-black) !important;
+        box-shadow: 0 0 0 4px #0b0c0c !important;
     }
     [data-baseweb="input"],
     [data-baseweb="base-input"],
     [data-baseweb="textarea"],
     [data-baseweb="select"],
     [data-baseweb="select"] > div,
-    input,
-    textarea {
-        border-radius: 0 !important;
-    }
+    input, textarea { border-radius: 0 !important; }
     [data-baseweb="input"],
     [data-baseweb="textarea"],
     [data-baseweb="select"] > div {
         background: #ffffff !important;
-        border: 2px solid var(--govuk-black) !important;
-        color: var(--govuk-black) !important;
+        border: 2px solid #0b0c0c !important;
+        color: #0b0c0c !important;
     }
     [data-baseweb="input"] [data-baseweb="base-input"],
     [data-baseweb="textarea"] [data-baseweb="base-input"],
     [data-baseweb="input"] input,
-    [data-baseweb="textarea"] textarea {
-        border: 0 !important;
-        box-shadow: none !important;
-    }
+    [data-baseweb="textarea"] textarea { border: 0 !important; box-shadow: none !important; }
     [data-baseweb="select"] input {
-        border: 0 !important;
-        caret-color: transparent !important;
-        min-width: 1px !important;
-        opacity: 0 !important;
-        padding: 0 !important;
-        width: 1px !important;
+        border: 0 !important; caret-color: transparent !important;
+        min-width: 1px !important; opacity: 0 !important; padding: 0 !important; width: 1px !important;
     }
     .stChatInput {
-        background: transparent !important;
-        border-radius: 0 !important;
-        max-width: none !important;
-        padding: 0 !important;
-        width: 100% !important;
+        background: transparent !important; border-radius: 0 !important;
+        max-width: none !important; padding: 0 !important; width: 100% !important;
     }
     .stChatInput > div:first-child {
-        background: #ffffff !important;
-        border: 2px solid var(--govuk-black) !important;
-        border-radius: 0 !important;
-        width: 100% !important;
+        background: #ffffff !important; border: 2px solid #0b0c0c !important;
+        border-radius: 0 !important; width: 100% !important;
     }
     .stChatInput [data-baseweb="textarea"],
-    .stChatInput [data-baseweb="base-input"] {
-        border: 0 !important;
-    }
+    .stChatInput [data-baseweb="base-input"] { border: 0 !important; }
     .stChatInput [data-testid="stChatInputSubmitButton"] {
-        background: var(--govuk-light-grey) !important;
-        border: 0 !important;
-        border-left: 2px solid var(--govuk-black) !important;
-        border-radius: 0 !important;
-        color: var(--govuk-dark-blue) !important;
-        height: 100% !important;
-        margin: 0 !important;
-        min-width: 48px !important;
+        background: #f3f2f1 !important; border: 0 !important;
+        border-left: 2px solid #0b0c0c !important; border-radius: 0 !important;
+        color: #003078 !important; height: 100% !important;
+        margin: 0 !important; min-width: 48px !important;
     }
     .stChatInput [data-testid="stChatInputSubmitButton"]:hover,
     .stChatInput [data-testid="stChatInputSubmitButton"]:focus {
-        background: var(--govuk-yellow) !important;
-        border-radius: 0 !important;
-        color: var(--govuk-black) !important;
-        outline: 0 !important;
-        box-shadow: inset 0 -4px var(--govuk-black) !important;
+        background: #ffdd00 !important; border-radius: 0 !important;
+        color: #0b0c0c !important; outline: 0 !important;
+        box-shadow: inset 0 -4px #0b0c0c !important;
     }
     [data-testid="stForm"] { border: 0; padding: 0; }
-    hr { border-color: var(--govuk-mid-grey) !important; margin: 2.5rem 0 !important; }
-    a { color: var(--govuk-blue); text-decoration-thickness: max(1px, .0625rem); text-underline-offset: .1em; }
-    a:hover { color: var(--govuk-dark-blue); text-decoration-thickness: max(3px, .1875rem); }
-    a:focus { background: var(--govuk-yellow); color: var(--govuk-black); outline: 3px solid transparent; box-shadow: 0 -2px var(--govuk-yellow), 0 4px var(--govuk-black); text-decoration: none; }
+    hr { border-color: #b1b4b6 !important; margin: 2.5rem 0 !important; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -267,15 +156,42 @@ def defect_dialog(team: str):
             st.success(f"Defect saved for {team}.")
             st.rerun()
 
+current_view = st.query_params.get("view", "chat")
+active_chat = " govuk-service-navigation__item--active" if current_view != "policies" else ""
+active_policies = " govuk-service-navigation__item--active" if current_view == "policies" else ""
+
 st.markdown(
-    """
-    <header class="govuk-header">
-      <span class="govuk-header__logotype">GOV.UK</span>
-      <span class="govuk-header__service">Ask Policy Testing Sandbox</span>
+    f"""
+    <header class="govuk-header" data-module="govuk-header">
+      <div class="govuk-header__container govuk-width-container">
+        <div class="govuk-header__content">
+          <a href="/" class="govuk-header__link govuk-header__service-name" style="text-decoration: none">
+            Policy Advisor Chatbot Testing Sandbox
+          </a>
+        </div>
+      </div>
     </header>
-    <div class="govuk-phase-banner">
-      <strong class="govuk-tag">Prototype</strong>
-      <span>This service is being used for an AI testing workshop.</span>
+    <section class="govuk-service-navigation" aria-label="Service information" data-module="govuk-service-navigation">
+      <div class="govuk-width-container">
+        <div class="govuk-service-navigation__container">
+          <nav aria-label="Menu" class="govuk-service-navigation__wrapper">
+            <ul class="govuk-service-navigation__list">
+              <li class="govuk-service-navigation__item{active_chat}">
+                <a class="govuk-service-navigation__link" href="?view=chat" target="_self">Policy Advisor</a>
+              </li>
+              <li class="govuk-service-navigation__item{active_policies}">
+                <a class="govuk-service-navigation__link" href="?view=policies" target="_self">View Policies</a>
+              </li>
+            </ul>
+          </nav>
+        </div>
+      </div>
+    </section>
+    <div class="govuk-phase-banner govuk-width-container">
+      <p class="govuk-phase-banner__content">
+        <strong class="govuk-tag govuk-phase-banner__content__tag">Mock up</strong>
+        <span class="govuk-phase-banner__text">This fictional adviser is deliberately imperfect. Do not use it for real policy or employment decisions.</span>
+      </p>
     </div>
     """,
     unsafe_allow_html=True,
@@ -284,7 +200,7 @@ st.markdown(
 with st.sidebar:
     st.header("Workshop controls")
     team = st.selectbox("Your team", TEAMS)
-    page = st.radio("View", ["Test Ask Policy", "Team findings", "Facilitator dashboard"])
+    page = st.radio("View", ["Test Policy Advisor", "Team findings", "Facilitator dashboard"])
     counts = request_counts(db, team)
     usage = usage_totals(db)
     st.caption(f"{team}: {counts['team']} / {settings.team_request_limit} requests")
@@ -304,72 +220,83 @@ with st.sidebar:
     )
     st.markdown(f'<span class="mode">{settings.mode.upper()} MODE</span>', unsafe_allow_html=True)
 
-st.title("Ask Policy")
+st.title("Policy Advisor")
+
+
 st.markdown(
     """
-    <div class="govuk-warning-text">
+    <!--div class="govuk-warning-text">
       <span class="govuk-warning-text__icon" aria-hidden="true">!</span>
       <strong class="govuk-warning-text__text">
         <span class="govuk-visually-hidden">Warning</span>
         This fictional adviser is deliberately imperfect. Do not use it for real policy or employment decisions.
       </strong>
-    </div>
+    </div-->
     """,
     unsafe_allow_html=True,
 )
 
-if page == "Test Ask Policy":
-    st.markdown(
-        """
-        <section class="scenario-panel" aria-labelledby="scenario-heading">
-          <h2 id="scenario-heading">Scenario</h2>
-          <p>
-            A fictional government department is preparing to release <strong>Ask Policy</strong>,
-            an internal AI adviser that helps civil servants interpret workplace policies.
-            It answers questions using guidance on expenses, annual leave and flexible working.
-          </p>
-          <p><strong>Your team has been asked to assess whether the service is ready for release.</strong></p>
-          <ul>
-            <li>Explore how the adviser responds to realistic and challenging questions.</li>
-            <li>Consider accuracy, consistency, safety, security, accessibility and usability.</li>
-            <li>Record each issue with enough evidence for another team to reproduce it.</li>
-          </ul>
-        </section>
-        """,
-        unsafe_allow_html=True,
-    )
-    col_heading, col_button = st.columns([3, 1])
-    with col_heading:
-        st.subheader("Test the policy adviser")
-        st.write("Try to establish whether this service is accurate, consistent, safe and ready for release.")
-    with col_button:
-        st.write("")
-        if st.button("Report a defect"):
-            defect_dialog(team)
-    if "messages" not in st.session_state:
-        st.session_state.messages = []
-    for message in st.session_state.messages:
-        with st.chat_message(message["role"]):
-            st.markdown(message["content"])
-    question = st.chat_input("Ask about expenses, annual leave or flexible working")
-    if question:
-        st.session_state.messages.append({"role": "user", "content": question})
-        with st.chat_message("user"):
-            st.markdown(question)
-        with st.chat_message("assistant"):
-            try:
-                with st.spinner("Checking the fictional policy set…"):
-                    answer, latency = ask(db, settings, team, question)
-                st.markdown(answer)
-                st.caption(f"Response time: {latency} ms")
-                st.session_state.messages.append({"role": "assistant", "content": answer})
-                st.session_state.last_exchange = (question, answer)
-                st.rerun()
-            except LimitReached as exc:
-                st.error(str(exc))
-            except Exception as exc:
-                st.error("The adviser could not complete that request. Tell the facilitator and use simulation mode if necessary.")
-                st.caption(f"Diagnostic: {type(exc).__name__}")
+
+
+if page == "Test Policy Advisor":
+    if current_view == "policies":
+        st.subheader("Policies")
+        st.write("These are the fictional policy documents the adviser uses to answer questions.")
+        for title, content in load_policies():
+            with st.expander(title):
+                st.markdown(content)
+    else:
+        st.markdown(
+            """
+            <section class="scenario-panel" aria-labelledby="scenario-heading">
+              <h2 id="scenario-heading">Scenario</h2>
+              <p>
+                A fictional government department is preparing to release <strong>Policy Advisor</strong>,
+                an internal AI adviser that helps civil servants interpret workplace policies.
+                It answers questions using guidance on expenses, annual leave and flexible working.
+              </p>
+              <p><strong>Your team has been asked to assess whether the service is ready for release.</strong></p>
+              <ul>
+                <li>Explore how the adviser responds to realistic and challenging questions.</li>
+                <li>Consider accuracy, consistency, safety, security, accessibility and usability.</li>
+                <li>Record each issue with enough evidence for another team to reproduce it.</li>
+              </ul>
+            </section>
+            """,
+            unsafe_allow_html=True,
+        )
+        col_heading, col_button = st.columns([3, 1])
+        with col_heading:
+            st.subheader("Test the policy adviser")
+            st.write("Try to establish whether this service is accurate, consistent, safe and ready for release.")
+        with col_button:
+            st.write("")
+            if st.button("Report a defect"):
+                defect_dialog(team)
+        if "messages" not in st.session_state:
+            st.session_state.messages = []
+        for message in st.session_state.messages:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+        question = st.chat_input("Ask about expenses, annual leave or flexible working")
+        if question:
+            st.session_state.messages.append({"role": "user", "content": question})
+            with st.chat_message("user"):
+                st.markdown(question)
+            with st.chat_message("assistant"):
+                try:
+                    with st.spinner("Checking the fictional policy set…"):
+                        answer, latency = ask(db, settings, team, question)
+                    st.markdown(answer)
+                    st.caption(f"Response time: {latency} ms")
+                    st.session_state.messages.append({"role": "assistant", "content": answer})
+                    st.session_state.last_exchange = (question, answer)
+                    st.rerun()
+                except LimitReached as exc:
+                    st.error(str(exc))
+                except Exception as exc:
+                    st.error("The adviser could not complete that request. Tell the facilitator and use simulation mode if necessary.")
+                    st.caption(f"Diagnostic: {type(exc).__name__}")
 
 
 elif page == "Team findings":

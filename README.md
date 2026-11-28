@@ -1,6 +1,6 @@
-# Ask Policy — AI Testing Workshop Sandbox
+# Policy Advisor — AI Testing Workshop Sandbox
 
-Ask Policy is a deliberately imperfect fictional policy adviser for a cross-government AI testing workshop. Eight teams can question the adviser, report defects, and compare findings. It is **not** a real government service and must not be used for genuine employment or policy advice.
+Policy Advisor is a deliberately imperfect fictional policy adviser for a cross-government AI testing workshop. Eight teams can question the adviser, report defects, and compare findings. It is **not** a real government service and must not be used for genuine employment or policy advice.
 
 ## Quick start
 
