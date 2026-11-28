@@ -13,6 +13,18 @@ from ask_policy.storage import connect, export_defects_csv, list_defects, record
 load_dotenv()
 st.set_page_config(page_title="Policy Advisor", page_icon="🧪", layout="wide")
 
+_app_password = os.getenv("APP_PASSWORD", "")
+if _app_password:
+    if not st.session_state.get("authenticated"):
+        st.title("Policy Advisor")
+        entered = st.text_input("Enter the workshop password to continue", type="password")
+        if entered and hmac.compare_digest(entered, _app_password):
+            st.session_state.authenticated = True
+            st.rerun()
+        elif entered:
+            st.error("Incorrect password.")
+        st.stop()
+
 st.markdown(
     """
     <style>
