@@ -130,6 +130,30 @@ aws logs describe-log-streams \
   --max-items 1
 ```
 
+## Custom domain (HTTPS)
+
+A plain CNAME to the Express `*.on.aws` URL is **not** enough: that hostname’s ACM certificate will not match your custom domain, so browsers fail TLS. Use `custom_domain_setup.sh` instead. It:
+
+1. Finds the Express Mode ALB / HTTPS listener / rule  
+2. Requests or reuses an ACM certificate for your hostname  
+3. Creates Route 53 DNS validation records and waits for issuance  
+4. Attaches the certificate to the ALB listener (SNI)  
+5. Adds your hostname to the Express host-header rule (keeps `*.on.aws`)  
+6. Creates a Route 53 **Alias A** record to the ALB  
+
+```bash
+chmod +x custom_domain_setup.sh
+./custom_domain_setup.sh <main-domain> <custom-hostname>
+```
+
+Example:
+
+```bash
+./custom_domain_setup.sh example.gov.uk workshop.example.gov.uk
+```
+
+Requires the domain’s DNS to be in Route 53 in this account. Optional flags: `--service-name ask-policy`, `--region eu-west-2`.
+
 ### DNS troubleshooting (`.on.aws` endpoint)
 
 If the ECS endpoint does not open in a browser but the service looks healthy, test DNS resolution:
