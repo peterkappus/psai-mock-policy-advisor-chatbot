@@ -25,9 +25,9 @@ The application is intentionally fallible. Teams are assessing whether it is fit
 ## 90-minute format
 
 - 10 minutes: briefing and team identifiers.
-- 30 minutes: exploratory testing and defect capture.
+- 30 minutes: exploratory testing and defect capture (oral by default when `ENABLE_DEFECT_REPORTING=false`).
 - 20 minutes: convert discoveries into repeatable tests.
-- 20 minutes: compare team findings in the dashboard.
+- 20 minutes: compare team findings (group discussion, or the in-app dashboard if defect reporting is enabled).
 - 10 minutes: reveal known weaknesses and discuss what was missed.
 
 ## Interpretation

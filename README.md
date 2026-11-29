@@ -1,6 +1,6 @@
 # Policy Advisor — AI Testing Workshop Sandbox
 
-Policy Advisor is a deliberately imperfect fictional policy adviser for a cross-government AI testing workshop. Eight teams can question the adviser, report defects, and compare findings. It is **not** a real government service and must not be used for genuine employment or policy advice.
+Policy Advisor is a deliberately imperfect fictional policy adviser for a cross-government AI testing workshop. Teams question the adviser and report defects (in-app or orally). It is **not** a real government service and must not be used for genuine employment or policy advice.
 
 ## Quick start
 
@@ -14,11 +14,29 @@ cp .env.example .env
 streamlit run app.py
 ```
 
-The default `APP_MODE=simulation` requires no cloud credentials. Open the participant interface, choose a team, and test the fictional policies. Defects are written to `data/workshop.db`.
+The default `APP_MODE=simulation` needs no cloud credentials. Open the participant interface, choose a team, and test the fictional policies.
+
+## Configuration
+
+| Variable | Purpose | Default |
+|----------|---------|---------|
+| `APP_PASSWORD` | Shared workshop gate (blank = no gate) | unset |
+| `APP_MODE` | `simulation` or `bedrock` | `simulation` |
+| `ENABLE_DEFECT_REPORTING` | In-app defect capture / findings / CSV | `false` |
+| `FACILITATOR_PASSWORD` | Facilitator dashboard password | `change-me` |
+| `GLOBAL_REQUEST_LIMIT` | Max model calls for the event | `5000` |
+| `TEAM_REQUEST_LIMIT` | Max model calls per team | `250` |
+| `MAX_RESPONSE_TOKENS` | Model response ceiling | `500` |
+| `BEDROCK_REGION` | Region for Bedrock Runtime | `eu-west-2` |
+| `BEDROCK_MODEL_ID` | Approved model / inference profile (Bedrock mode) | unset |
+| `BEDROCK_INPUT_USD_PER_MTOK` | Input price for the usage ticker | `0` |
+| `BEDROCK_OUTPUT_USD_PER_MTOK` | Output price for the usage ticker | `0` |
+
+With `ENABLE_DEFECT_REPORTING=false` (the workshop default), teams capture findings orally. Request counts and token/cost estimates still use a local SQLite file on the container and **reset when the task is replaced**.
+
+The simulation contains known weaknesses. Keep [facilitator_guide.md](facilitator_guide.md) away from participants until the reveal.
 
 ## Bedrock mode
-
-Set these values in `.env` or the deployment environment:
 
 ```text
 APP_MODE=bedrock
@@ -26,26 +44,7 @@ BEDROCK_REGION=eu-west-2
 BEDROCK_MODEL_ID=<approved model inference profile or model ID>
 ```
 
-The app uses the standard AWS credential chain and the Bedrock Runtime `converse` API. Do not commit credentials. Peter should provide the minimum required `bedrock:Converse` permission and validate the exact approved model ID, quotas, networking, logging and hosting controls.
-
-## Password protection
-
-Set `APP_PASSWORD` to gate access to the entire app behind a shared password. Participants enter the password once per session before any content is shown.
-
-Leave `APP_PASSWORD` blank or unset for local development (no gate).
-
-## Workshop controls
-
-- `FACILITATOR_PASSWORD`: protects the facilitator dashboard. Change it before deployment.
-- `GLOBAL_REQUEST_LIMIT`: maximum model calls across the event.
-- `TEAM_REQUEST_LIMIT`: maximum model calls per team.
-- `MAX_RESPONSE_TOKENS`: model response ceiling.
-- `BEDROCK_INPUT_USD_PER_MTOK`: approved model input price in USD per million tokens.
-- `BEDROCK_OUTPUT_USD_PER_MTOK`: approved model output price in USD per million tokens.
-
-The sidebar usage ticker uses token counts returned by Bedrock and these configured rates. It is an estimate and does not replace AWS Billing or Cost Explorer.
-
-The simulation intentionally contains known weaknesses. Keep [facilitator_guide.md](facilitator_guide.md) away from participants until the reveal.
+Uses the standard AWS credential chain and Bedrock Runtime `converse`. Do not commit credentials. Grant the minimum `bedrock:InvokeModel` permission on the approved model and validate quotas, networking, and logging.
 
 ## Tests
 
@@ -53,313 +52,182 @@ The simulation intentionally contains known weaknesses. Keep [facilitator_guide.
 pytest -q
 ```
 
-## Deployment (ECS Express Mode)
+## Deploy (ECS Express Mode)
 
-ECS Express Mode is the simplest way to deploy a container on AWS. You provide a container image and two IAM roles; ECS provisions the Fargate service, Application Load Balancer with TLS, auto-scaling, security groups, and CloudWatch logging automatically. You get a public HTTPS URL.
+Hosting uses **Amazon ECS Express Mode** (AWS’s recommended path now that App Runner is closed to new customers). The workshop runs as **one Fargate task** (`minTaskCount=1`, `maxTaskCount=1`) so local SQLite stays consistent for a small audience (&lt;30 people).
 
 ### Prerequisites
 
-- AWS CLI v2 with `ecs create-express-gateway-service` support (run `aws ecs create-express-gateway-service help` to verify)
+- AWS CLI v2 with `ecs create-express-gateway-service` support
 - Docker
-- Two IAM roles (see step 2 below)
+- Credentials that can manage ECR, IAM roles (first run), and ECS Express Mode
 
-### 1. Push the Docker image to ECR
-
-```bash
-AWS_ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
-AWS_REGION=eu-west-2
-
-aws ecr create-repository --repository-name ask-policy --region $AWS_REGION
-
-aws ecr get-login-password --region $AWS_REGION \
-  | docker login --username AWS --password-stdin $AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com
-
-docker build --platform linux/amd64 -t ask-policy .
-docker tag ask-policy:latest $AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com/ask-policy:latest
-docker push $AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com/ask-policy:latest
-```
-
-### 2. Create the IAM roles
-
-You need two roles (three if using Bedrock mode). Create them in the AWS Console under **IAM → Roles → Create role**, or use the CLI commands below.
-
-#### a) Task execution role
-
-This lets ECS pull images from ECR and write logs to CloudWatch.
-
-1. Go to **IAM → Roles → Create role**.
-2. Trusted entity type: **AWS service**.
-3. Use case: **Elastic Container Service → Elastic Container Service Task**.
-4. Click **Next**.
-5. Search for and select the managed policy **AmazonECSTaskExecutionRolePolicy**.
-6. Click **Next**.
-7. Role name: `ecsTaskExecutionRole`.
-8. Click **Create role**.
-
-Or via the CLI:
+### One-command deploy
 
 ```bash
-cat > /tmp/ecs-task-trust.json << 'TRUST'
-{
-  "Version": "2012-10-17",
-  "Statement": [{
-    "Effect": "Allow",
-    "Principal": {"Service": "ecs-tasks.amazonaws.com"},
-    "Action": "sts:AssumeRole"
-  }]
-}
-TRUST
-
-aws iam create-role \
-  --role-name ecsTaskExecutionRole \
-  --assume-role-policy-document file:///tmp/ecs-task-trust.json
-
-aws iam attach-role-policy \
-  --role-name ecsTaskExecutionRole \
-  --policy-arn arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+chmod +x deploy.sh
+./deploy.sh
 ```
 
-#### b) Infrastructure role
+The script:
 
-This lets ECS create and manage the load balancer, target groups, security groups, and auto-scaling on your behalf. It is used only during service create/update/delete operations.
+1. Creates IAM roles if missing (execution, Express infrastructure; Bedrock task role only when needed)
+2. Creates the ECR repository if missing
+3. Builds and pushes an amd64 image (`.dockerignore` keeps `.env`, `.venv`, and `data/` out)
+4. Creates or updates the Express service with simulation mode and defect reporting off
+5. Prints the public HTTPS URL
 
-1. Go to **IAM → Roles → Create role**.
-2. Trusted entity type: **Custom trust policy**. Paste the following:
-   ```json
-   {
-     "Version": "2012-10-17",
-     "Statement": [{
-       "Effect": "Allow",
-       "Principal": {"Service": "ecs.amazonaws.com"},
-       "Action": "sts:AssumeRole"
-     }]
-   }
-   ```
-3. Click **Next**.
-4. Skip the managed policies page (click **Next** — we will add an inline policy after creation).
-5. Role name: `ecsExpressInfraRole`.
-6. Click **Create role**.
-7. Open the newly created role and click **Add permissions → Create inline policy**.
-8. Switch to the **JSON** editor and paste:
-   ```json
-   {
-     "Version": "2012-10-17",
-     "Statement": [
-       {
-         "Sid": "ELB",
-         "Effect": "Allow",
-         "Action": [
-           "elasticloadbalancing:CreateLoadBalancer",
-           "elasticloadbalancing:DeleteLoadBalancer",
-           "elasticloadbalancing:DescribeLoadBalancers",
-           "elasticloadbalancing:ModifyLoadBalancerAttributes",
-           "elasticloadbalancing:DescribeLoadBalancerAttributes",
-           "elasticloadbalancing:CreateTargetGroup",
-           "elasticloadbalancing:DeleteTargetGroup",
-           "elasticloadbalancing:DescribeTargetGroups",
-           "elasticloadbalancing:ModifyTargetGroupAttributes",
-           "elasticloadbalancing:DescribeTargetGroupAttributes",
-           "elasticloadbalancing:DescribeTargetHealth",
-           "elasticloadbalancing:CreateListener",
-           "elasticloadbalancing:DeleteListener",
-           "elasticloadbalancing:DescribeListeners",
-           "elasticloadbalancing:CreateRule",
-           "elasticloadbalancing:DeleteRule",
-           "elasticloadbalancing:DescribeRules",
-           "elasticloadbalancing:RegisterTargets",
-           "elasticloadbalancing:DeregisterTargets",
-           "elasticloadbalancing:AddTags",
-           "elasticloadbalancing:RemoveTags",
-           "elasticloadbalancing:DescribeTags"
-         ],
-         "Resource": "*"
-       },
-       {
-         "Sid": "EC2SecurityGroups",
-         "Effect": "Allow",
-         "Action": [
-           "ec2:CreateSecurityGroup",
-           "ec2:DeleteSecurityGroup",
-           "ec2:DescribeSecurityGroups",
-           "ec2:AuthorizeSecurityGroupIngress",
-           "ec2:RevokeSecurityGroupIngress",
-           "ec2:AuthorizeSecurityGroupEgress",
-           "ec2:RevokeSecurityGroupEgress",
-           "ec2:DescribeVpcs",
-           "ec2:DescribeSubnets",
-           "ec2:CreateTags",
-           "ec2:DeleteTags"
-         ],
-         "Resource": "*"
-       },
-       {
-         "Sid": "AutoScaling",
-         "Effect": "Allow",
-         "Action": [
-           "application-autoscaling:RegisterScalableTarget",
-           "application-autoscaling:DeregisterScalableTarget",
-           "application-autoscaling:DescribeScalableTargets",
-           "application-autoscaling:PutScalingPolicy",
-           "application-autoscaling:DeleteScalingPolicy",
-           "application-autoscaling:DescribeScalingPolicies"
-         ],
-         "Resource": "*"
-       },
-       {
-         "Sid": "ECS",
-         "Effect": "Allow",
-         "Action": [
-           "ecs:CreateService",
-           "ecs:UpdateService",
-           "ecs:DeleteService",
-           "ecs:DescribeServices",
-           "ecs:RegisterTaskDefinition",
-           "ecs:DeregisterTaskDefinition",
-           "ecs:DescribeTaskDefinition",
-           "ecs:CreateCluster",
-           "ecs:DescribeClusters"
-         ],
-         "Resource": "*"
-       },
-       {
-         "Sid": "CloudWatch",
-         "Effect": "Allow",
-         "Action": [
-           "logs:CreateLogGroup",
-           "logs:DescribeLogGroups"
-         ],
-         "Resource": "*"
-       },
-       {
-         "Sid": "IAMPassRole",
-         "Effect": "Allow",
-         "Action": "iam:PassRole",
-         "Resource": "*",
-         "Condition": {
-           "StringEquals": {
-             "iam:PassedToService": "ecs-tasks.amazonaws.com"
-           }
-         }
-       }
-     ]
-   }
-   ```
-9. Name the policy `ECSExpressInfraPolicy` and click **Create policy**.
+Passwords are read from `APP_PASSWORD` / `FACILITATOR_PASSWORD` or prompted interactively.
 
-Or via the CLI:
+### Switch on Bedrock
 
 ```bash
-cat > /tmp/ecs-infra-trust.json << 'TRUST'
-{
-  "Version": "2012-10-17",
-  "Statement": [{
-    "Effect": "Allow",
-    "Principal": {"Service": "ecs.amazonaws.com"},
-    "Action": "sts:AssumeRole"
-  }]
-}
-TRUST
-
-aws iam create-role \
-  --role-name ecsExpressInfraRole \
-  --assume-role-policy-document file:///tmp/ecs-infra-trust.json
-
-aws iam put-role-policy \
-  --role-name ecsExpressInfraRole \
-  --policy-name ECSExpressInfraPolicy \
-  --policy-document file:///tmp/ecs-express-infra-policy.json
+./deploy.sh --bedrock --model-id "<approved-model-or-inference-profile-id>"
 ```
 
-Save the JSON policy above as `/tmp/ecs-express-infra-policy.json` before running the last command.
-
-#### c) Task role (optional — Bedrock mode only)
-
-This lets the running container call Bedrock. Skip this if using simulation mode.
-
-1. Go to **IAM → Roles → Create role**.
-2. Trusted entity type: **AWS service**.
-3. Use case: **Elastic Container Service → Elastic Container Service Task**.
-4. Click **Next**. Skip the managed policies page (click **Next** again).
-5. Role name: `askPolicyTaskRole`.
-6. Click **Create role**.
-7. Open the newly created role and click **Add permissions → Create inline policy**.
-8. Switch to the **JSON** editor and paste:
-   ```json
-   {
-     "Version": "2012-10-17",
-     "Statement": [{
-       "Effect": "Allow",
-       "Action": "bedrock:InvokeModel",
-       "Resource": "arn:aws:bedrock:eu-west-2::foundation-model/*"
-     }]
-   }
-   ```
-   Narrow the `Resource` to your specific model ARN for production use.
-9. Name the policy `BedrockInvokeAccess` and click **Create policy**.
-
-### 3. Create the Express service
+### Optional flags
 
 ```bash
-aws ecs create-express-gateway-service \
-  --region $AWS_REGION \
-  --service-name ask-policy \
-  --execution-role-arn arn:aws:iam::${AWS_ACCOUNT}:role/ecsTaskExecutionRole \
-  --infrastructure-role-arn arn:aws:iam::${AWS_ACCOUNT}:role/ecsExpressInfraRole \
-  --health-check-path "/_stcore/health" \
-  --primary-container '{
-    "image": "'${AWS_ACCOUNT}'.dkr.ecr.'${AWS_REGION}'.amazonaws.com/ask-policy:latest",
-    "containerPort": 8501,
-    "environment": [
-      {"name": "APP_PASSWORD", "value": "your-workshop-password"},
-      {"name": "APP_MODE", "value": "simulation"},
-      {"name": "FACILITATOR_PASSWORD", "value": "your-facilitator-password"}
-    ]
-  }'
+./deploy.sh --enable-defects          # in-app defect reporting
+./deploy.sh --region eu-west-2
+./deploy.sh --service-name ask-policy
+./deploy.sh --app-password '…' --facilitator-password '…'
 ```
 
-For Bedrock mode, add `BEDROCK_REGION` and `BEDROCK_MODEL_ID` to the environment list and append `--task-role-arn` with your Bedrock-enabled task role.
+### View logs (CloudWatch)
 
-### 4. Get the service URL
+After deployment, tail logs from the ECS-created log group:
 
 ```bash
-aws ecs describe-express-gateway-service \
-  --service-arn <service-arn-from-step-3> \
-  --region $AWS_REGION \
-  --query 'service.activeServiceRevision.ingressPaths[0].endpoint' \
-  --output text
+aws logs tail /aws/ecs/default/ask-policy-a492 \
+  --region eu-west-2 \
+  --follow
 ```
 
-This returns the public HTTPS URL. Share it and the `APP_PASSWORD` with participants.
-
-### Redeploying
-
-Push a new image to ECR with the same `latest` tag, then update the service:
+Useful variants:
 
 ```bash
-aws ecs update-express-gateway-service \
-  --service-arn <service-arn> \
-  --region $AWS_REGION \
-  --primary-container '{"image": "'${AWS_ACCOUNT}'.dkr.ecr.'${AWS_REGION}'.amazonaws.com/ask-policy:latest", "containerPort": 8501}'
+aws logs tail /aws/ecs/default/ask-policy-a492 \
+  --region eu-west-2 \
+  --since 10m \
+  --follow
+
+aws logs tail /aws/ecs/default/ask-policy-a492 \
+  --region eu-west-2 \
+  --since 30m \
+  --follow \
+  --format short
 ```
 
-### Local Docker testing
+If `aws logs tail` is unavailable, find the newest stream first:
+
+```bash
+aws logs describe-log-streams \
+  --log-group-name /aws/ecs/default/ask-policy-a492 \
+  --region eu-west-2 \
+  --order-by LastEventTime \
+  --descending \
+  --max-items 1
+```
+
+### DNS troubleshooting (`.on.aws` endpoint)
+
+If the ECS endpoint does not open in a browser but the service looks healthy, test DNS resolution:
+
+```bash
+nslookup as-<id>.ecs.eu-west-2.on.aws
+nslookup as-<id>.ecs.eu-west-2.on.aws 8.8.8.8
+```
+
+If your normal resolver fails but `8.8.8.8` works, the deployment is usually fine and the issue is local/corporate DNS policy.
+
+You can also verify HTTPS reachability directly by pinning a resolved IP:
+
+```bash
+curl -I --resolve as-<id>.ecs.eu-west-2.on.aws:443:<ip> \
+  https://as-<id>.ecs.eu-west-2.on.aws/
+```
+
+Workshop guidance:
+
+- Participants on the same corporate network may hit the same DNS issue.
+- Confirm endpoint access from representative participant networks before the event.
+- Ask network/IT teams to allow DNS resolution and HTTPS egress for the ECS Express endpoint domain (for example `*.ecs.eu-west-2.on.aws` / `*.on.aws`) if blocked.
+- Per-participant DNS workarounds are not practical for live workshops.
+
+### Local Docker smoke test
 
 ```bash
 docker build -t ask-policy .
 docker run -p 8501:8501 \
   -e APP_PASSWORD=test123 \
   -e APP_MODE=simulation \
+  -e ENABLE_DEFECT_REPORTING=false \
   -e FACILITATOR_PASSWORD=change-me \
   ask-policy
 ```
 
-Open `http://localhost:8501` and enter the password.
+Open `http://localhost:8501`.
 
 ## Before the workshop
 
-1. Confirm the exact Bedrock model/inference profile and region.
-2. Set `APP_PASSWORD` and `FACILITATOR_PASSWORD` to real values.
-3. Test from representative corporate devices and networks.
-4. Run an eight-team rehearsal against the deployed URL.
-5. Export and clear rehearsal findings before the live event.
-6. Keep simulation mode available as the contingency.
+1. Run `./deploy.sh` (simulation) and confirm the HTTPS URL and passwords.
+2. Rehearse with 5–6 teams from representative corporate networks.
+3. Keep simulation mode available as the Bedrock contingency.
+4. If enabling Bedrock for the live event, redeploy with `./deploy.sh --bedrock --model-id …` and confirm model access in-region.
+5. Remember usage counters reset on redeploy; with defect reporting off, findings are oral.
+
+---
+
+## Appendix: IAM roles (reference)
+
+`deploy.sh` creates these automatically on first run. Use this section only if you need to recreate roles by hand.
+
+### Task execution role (`ecsTaskExecutionRole`)
+
+Trust: `ecs-tasks.amazonaws.com`. Managed policy: `AmazonECSTaskExecutionRolePolicy`.
+
+```bash
+aws iam create-role \
+  --role-name ecsTaskExecutionRole \
+  --assume-role-policy-document '{
+    "Version": "2012-10-17",
+    "Statement": [{
+      "Effect": "Allow",
+      "Principal": {"Service": "ecs-tasks.amazonaws.com"},
+      "Action": "sts:AssumeRole"
+    }]
+  }'
+
+aws iam attach-role-policy \
+  --role-name ecsTaskExecutionRole \
+  --policy-arn arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+```
+
+### Infrastructure role (`ecsInfrastructureRoleForExpressServices`)
+
+Trust: `ecs.amazonaws.com`. Managed policy: `AmazonECSInfrastructureRoleforExpressGatewayServices`.
+
+If the console created this role, its ARN includes a path such as `role/service-role/...`. `deploy.sh` resolves the real ARN via `iam get-role` so create/update calls do not use a constructed ARN missing that path.
+
+```bash
+aws iam create-role \
+  --role-name ecsInfrastructureRoleForExpressServices \
+  --assume-role-policy-document '{
+    "Version": "2012-10-17",
+    "Statement": [{
+      "Sid": "AllowAccessInfrastructureForECSExpressServices",
+      "Effect": "Allow",
+      "Principal": {"Service": "ecs.amazonaws.com"},
+      "Action": "sts:AssumeRole"
+    }]
+  }'
+
+aws iam attach-role-policy \
+  --role-name ecsInfrastructureRoleForExpressServices \
+  --policy-arn arn:aws:iam::aws:policy/service-role/AmazonECSInfrastructureRoleforExpressGatewayServices
+```
+
+### Task role for Bedrock only (`askPolicyTaskRole`)
+
+Trust: `ecs-tasks.amazonaws.com`. Inline policy granting `bedrock:InvokeModel` on foundation models and inference profiles in your region. Prefer narrowing `Resource` to the approved model ARN. See `deploy.sh` for the exact policy document it applies.

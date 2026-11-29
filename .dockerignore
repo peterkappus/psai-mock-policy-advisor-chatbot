@@ -1,0 +1,16 @@
+.git
+.gitignore
+.venv
+venv
+.env
+.env.*
+!.env.example
+data
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.DS_Store
+README.md
+facilitator_guide.md
+deploy.sh
+.dockerignore

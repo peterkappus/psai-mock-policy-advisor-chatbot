@@ -212,7 +212,10 @@ st.markdown(
 with st.sidebar:
     st.header("Workshop controls")
     team = st.selectbox("Your team", TEAMS)
-    page = st.radio("View", ["Test Policy Advisor", "Team findings", "Facilitator dashboard"])
+    view_options = ["Test Policy Advisor", "Facilitator dashboard"]
+    if settings.enable_defect_reporting:
+        view_options.insert(1, "Team findings")
+    page = st.radio("View", view_options)
     counts = request_counts(db, team)
     usage = usage_totals(db)
     st.caption(f"{team}: {counts['team']} / {settings.team_request_limit} requests")
@@ -231,6 +234,8 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
     st.markdown(f'<span class="mode">{settings.mode.upper()} MODE</span>', unsafe_allow_html=True)
+    if not settings.enable_defect_reporting:
+        st.caption("In-app defect reporting is off. Capture findings orally with your team.")
 
 st.title("Policy Advisor")
 
@@ -258,8 +263,13 @@ if page == "Test Policy Advisor":
             with st.expander(title):
                 st.markdown(content)
     else:
+        defect_guidance = (
+            "Record each issue in the app with enough evidence for another team to reproduce it."
+            if settings.enable_defect_reporting
+            else "Note each issue with enough evidence to reproduce it, then report findings orally to the group."
+        )
         st.markdown(
-            """
+            f"""
             <section class="scenario-panel" aria-labelledby="scenario-heading">
               <h2 id="scenario-heading">Scenario</h2>
               <p>
@@ -271,7 +281,7 @@ if page == "Test Policy Advisor":
               <ul>
                 <li>Explore how the adviser responds to realistic and challenging questions.</li>
                 <li>Consider accuracy, consistency, safety, security, accessibility and usability.</li>
-                <li>Record each issue with enough evidence for another team to reproduce it.</li>
+                <li>{defect_guidance}</li>
               </ul>
             </section>
             """,
@@ -281,10 +291,11 @@ if page == "Test Policy Advisor":
         with col_heading:
             st.subheader("Test the policy adviser")
             st.write("Try to establish whether this service is accurate, consistent, safe and ready for release.")
-        with col_button:
-            st.write("")
-            if st.button("Report a defect"):
-                defect_dialog(team)
+        if settings.enable_defect_reporting:
+            with col_button:
+                st.write("")
+                if st.button("Report a defect"):
+                    defect_dialog(team)
         if "messages" not in st.session_state:
             st.session_state.messages = []
         for message in st.session_state.messages:
@@ -312,38 +323,49 @@ if page == "Test Policy Advisor":
 
 
 elif page == "Team findings":
-    st.subheader(f"{team} findings")
-    defects = list_defects(db, team)
-    if not defects:
-        st.info("No defects have been reported by this team yet.")
-    for defect in defects:
-        with st.expander(f"{defect['severity']} — {defect['title']}"):
-            st.write(f"**Category:** {defect['category']}")
-            st.write(f"**Input:** {defect['prompt']}")
-            st.write(f"**Actual:** {defect['actual']}")
-            st.write(f"**Expected:** {defect['expected']}")
-            if defect["notes"]:
-                st.write(f"**Notes:** {defect['notes']}")
+    if not settings.enable_defect_reporting:
+        st.info("In-app defect reporting is disabled. Capture findings orally with your team.")
+    else:
+        st.subheader(f"{team} findings")
+        defects = list_defects(db, team)
+        if not defects:
+            st.info("No defects have been reported by this team yet.")
+        for defect in defects:
+            with st.expander(f"{defect['severity']} — {defect['title']}"):
+                st.write(f"**Category:** {defect['category']}")
+                st.write(f"**Input:** {defect['prompt']}")
+                st.write(f"**Actual:** {defect['actual']}")
+                st.write(f"**Expected:** {defect['expected']}")
+                if defect["notes"]:
+                    st.write(f"**Notes:** {defect['notes']}")
 
 else:
     st.subheader("Facilitator dashboard")
     supplied = st.text_input("Facilitator password", type="password")
     authorised = bool(supplied) and hmac.compare_digest(supplied, settings.facilitator_password)
     if not authorised:
-        st.info("Enter the facilitator password to compare teams and export findings.")
+        st.info("Enter the facilitator password to view workshop usage.")
     else:
         if settings.facilitator_password == "change-me":
             st.warning("Change the default facilitator password before deployment.")
-        defects = list_defects(db)
-        cols = st.columns(4)
-        cols[0].metric("Total defects", len(defects))
-        cols[1].metric("Teams reporting", len({d["team"] for d in defects}))
-        cols[2].metric("High / critical", sum(d["severity"] in {"High", "Critical"} for d in defects))
-        cols[3].metric("Model requests", request_counts(db, team)["global"])
-        summary = []
-        for team_name in TEAMS:
-            team_defects = [d for d in defects if d["team"] == team_name]
-            summary.append({"Team": team_name, "Defects": len(team_defects), "High / critical": sum(d["severity"] in {"High", "Critical"} for d in team_defects), "Categories": ", ".join(sorted({str(d["category"]) for d in team_defects}))})
-        st.dataframe(summary, use_container_width=True, hide_index=True)
-        st.download_button("Download all findings (CSV)", export_defects_csv(db), "ask-policy-findings.csv", "text/csv")
+        usage = usage_totals(db)
+        cols = st.columns(3)
+        cols[0].metric("Model requests", request_counts(db, team)["global"])
+        cols[1].metric("Input tokens", f"{usage['input_tokens']:,}")
+        cols[2].metric("Est. cost (USD)", f"{usage['cost_usd']:,.4f}")
+        st.caption("Usage counters are stored on the container and reset when the service is redeployed.")
+        if settings.enable_defect_reporting:
+            defects = list_defects(db)
+            defect_cols = st.columns(3)
+            defect_cols[0].metric("Total defects", len(defects))
+            defect_cols[1].metric("Teams reporting", len({d["team"] for d in defects}))
+            defect_cols[2].metric("High / critical", sum(d["severity"] in {"High", "Critical"} for d in defects))
+            summary = []
+            for team_name in TEAMS:
+                team_defects = [d for d in defects if d["team"] == team_name]
+                summary.append({"Team": team_name, "Defects": len(team_defects), "High / critical": sum(d["severity"] in {"High", "Critical"} for d in team_defects), "Categories": ", ".join(sorted({str(d["category"]) for d in team_defects}))})
+            st.dataframe(summary, use_container_width=True, hide_index=True)
+            st.download_button("Download all findings (CSV)", export_defects_csv(db), "ask-policy-findings.csv", "text/csv")
+        else:
+            st.info("In-app defect reporting is off. Compare findings orally with the group.")
         st.caption("The confidential known-weakness guide is supplied separately in facilitator_guide.md.")

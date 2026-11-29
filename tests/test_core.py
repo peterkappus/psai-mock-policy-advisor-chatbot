@@ -9,9 +9,34 @@ from ask_policy.storage import connect, export_defects_csv, record_defect, usage
 
 
 def settings(**overrides):
-    values = dict(mode="simulation", region="eu-west-2", model_id="", facilitator_password="test", global_request_limit=10, team_request_limit=5, max_response_tokens=500)
+    values = dict(
+        mode="simulation",
+        region="eu-west-2",
+        model_id="",
+        facilitator_password="test",
+        global_request_limit=10,
+        team_request_limit=5,
+        max_response_tokens=500,
+        enable_defect_reporting=False,
+    )
     values.update(overrides)
     return Settings(**values)
+
+
+def test_defect_reporting_flag_defaults_off(monkeypatch):
+    monkeypatch.delenv("ENABLE_DEFECT_REPORTING", raising=False)
+    monkeypatch.setenv("APP_MODE", "simulation")
+    from ask_policy.config import load_settings
+
+    assert load_settings().enable_defect_reporting is False
+
+
+def test_defect_reporting_flag_can_enable(monkeypatch):
+    monkeypatch.setenv("ENABLE_DEFECT_REPORTING", "true")
+    monkeypatch.setenv("APP_MODE", "simulation")
+    from ask_policy.config import load_settings
+
+    assert load_settings().enable_defect_reporting is True
 
 
 def test_simulation_exposes_seeded_conflict():

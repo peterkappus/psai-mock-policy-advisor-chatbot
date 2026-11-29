@@ -18,6 +18,13 @@ def _non_negative_float(name: str, default: float = 0.0) -> float:
     return value if value >= 0 else default
 
 
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 @dataclass(frozen=True)
 class Settings:
     mode: str
@@ -27,6 +34,7 @@ class Settings:
     global_request_limit: int
     team_request_limit: int
     max_response_tokens: int
+    enable_defect_reporting: bool = False
     input_cost_per_million: float = 0.0
     output_cost_per_million: float = 0.0
 
@@ -43,6 +51,7 @@ def load_settings() -> Settings:
         global_request_limit=_positive_int("GLOBAL_REQUEST_LIMIT", 5000),
         team_request_limit=_positive_int("TEAM_REQUEST_LIMIT", 250),
         max_response_tokens=_positive_int("MAX_RESPONSE_TOKENS", 500),
+        enable_defect_reporting=_env_bool("ENABLE_DEFECT_REPORTING", False),
         input_cost_per_million=_non_negative_float("BEDROCK_INPUT_USD_PER_MTOK"),
         output_cost_per_million=_non_negative_float("BEDROCK_OUTPUT_USD_PER_MTOK"),
     )
