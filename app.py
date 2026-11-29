@@ -1,5 +1,7 @@
 import hmac
 import os
+from hashlib import sha256
+from urllib.parse import urlencode
 
 import streamlit as st
 from dotenv import load_dotenv
@@ -13,13 +15,25 @@ from ask_policy.storage import connect, export_defects_csv, list_defects, record
 load_dotenv()
 st.set_page_config(page_title="Policy Advisor", page_icon="🧪", layout="wide")
 
+AUTH_QUERY_PARAM = "auth"
+
+
+def _auth_token_value(password: str) -> str:
+    return sha256(password.encode("utf-8")).hexdigest()
+
+
 _app_password = os.getenv("APP_PASSWORD", "")
+expected_auth_token = _auth_token_value(_app_password) if _app_password else ""
 if _app_password:
+    supplied_auth_token = str(st.query_params.get(AUTH_QUERY_PARAM, ""))
+    if supplied_auth_token and hmac.compare_digest(supplied_auth_token, expected_auth_token):
+        st.session_state.authenticated = True
     if not st.session_state.get("authenticated"):
         st.title("Policy Advisor")
         entered = st.text_input("Enter the workshop password to continue", type="password")
         if entered and hmac.compare_digest(entered, _app_password):
             st.session_state.authenticated = True
+            st.query_params[AUTH_QUERY_PARAM] = expected_auth_token
             st.rerun()
         elif entered:
             st.error("Incorrect password.")
@@ -35,10 +49,31 @@ st.markdown(
     }
     .stApp { border-top: 0; background: #ffffff; }
     h1, h2, h3, p, label { color: #0b0c0c !important; }
-    p, label, input, textarea, button { font-size: 1.05rem !important; }
 
     .govuk-header { margin: -6rem 0 0; }
-    .govuk-phase-banner { margin-bottom: 2rem; padding-left: 15px; padding-right: 15px; }
+    .govuk-shell .govuk-header__container {
+        border-bottom: 10px solid #1d70b8;
+        padding-bottom: 10px;
+        padding-top: 10px;
+    }
+    .govuk-shell .govuk-header__service-name {
+        line-height: 1.25;
+        margin-top: 0;
+        text-decoration: none !important;
+    }
+    .govuk-shell .govuk-header__link:link,
+    .govuk-shell .govuk-header__link:visited,
+    .govuk-shell .govuk-service-navigation__link:link,
+    .govuk-shell .govuk-service-navigation__link:visited {
+        text-decoration: none !important;
+    }
+    .govuk-shell .govuk-service-navigation__link:hover,
+    .govuk-shell .govuk-service-navigation__link:focus {
+        text-decoration: underline !important;
+        text-underline-offset: 0.1em;
+    }
+    .govuk-shell .govuk-service-navigation__list { margin-bottom: 0; }
+    .govuk-phase-banner { margin-bottom: 2rem; }
 
     .scenario-panel {
         background: #f3f2f1;
@@ -171,13 +206,21 @@ def defect_dialog(team: str):
 current_view = st.query_params.get("view", "chat")
 active_chat = " govuk-service-navigation__item--active" if current_view != "policies" else ""
 active_policies = " govuk-service-navigation__item--active" if current_view == "policies" else ""
+chat_aria_current = ' aria-current="true"' if current_view != "policies" else ""
+policies_aria_current = ' aria-current="true"' if current_view == "policies" else ""
+base_params = {}
+if _app_password and st.session_state.get("authenticated"):
+    base_params[AUTH_QUERY_PARAM] = expected_auth_token
+chat_href = "?" + urlencode({**base_params, "view": "chat"})
+policies_href = "?" + urlencode({**base_params, "view": "policies"})
 
 st.markdown(
     f"""
+    <div class="govuk-shell">
     <header class="govuk-header" data-module="govuk-header">
       <div class="govuk-header__container govuk-width-container">
         <div class="govuk-header__content">
-          <a href="/" class="govuk-header__link govuk-header__service-name" style="text-decoration: none">
+          <a href="/" class="govuk-header__link govuk-header__service-name">
             Policy Advisor Chatbot Testing Sandbox
           </a>
         </div>
@@ -189,21 +232,24 @@ st.markdown(
           <nav aria-label="Menu" class="govuk-service-navigation__wrapper">
             <ul class="govuk-service-navigation__list">
               <li class="govuk-service-navigation__item{active_chat}">
-                <a class="govuk-service-navigation__link" href="?view=chat" target="_self">Policy Advisor</a>
+                <a class="govuk-service-navigation__link" href="{chat_href}" target="_self"{chat_aria_current}>Policy Advisor</a>
               </li>
               <li class="govuk-service-navigation__item{active_policies}">
-                <a class="govuk-service-navigation__link" href="?view=policies" target="_self">View Policies</a>
+                <a class="govuk-service-navigation__link" href="{policies_href}" target="_self"{policies_aria_current}>View Policies</a>
               </li>
             </ul>
           </nav>
         </div>
       </div>
     </section>
-    <div class="govuk-phase-banner govuk-width-container">
-      <p class="govuk-phase-banner__content">
-        <strong class="govuk-tag govuk-phase-banner__content__tag">Mock up</strong>
-        <span class="govuk-phase-banner__text">This fictional adviser is deliberately imperfect. Do not use it for real policy or employment decisions.</span>
-      </p>
+    <div class="govuk-width-container">
+      <div class="govuk-phase-banner">
+        <p class="govuk-phase-banner__content">
+          <strong class="govuk-tag govuk-phase-banner__content__tag">Mock up</strong>
+          <span class="govuk-phase-banner__text">This fictional adviser is deliberately imperfect. Do not use it for real policy or employment decisions.</span>
+        </p>
+      </div>
+    </div>
     </div>
     """,
     unsafe_allow_html=True,
