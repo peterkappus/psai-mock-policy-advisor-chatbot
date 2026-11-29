@@ -136,10 +136,115 @@ This lets ECS create and manage the load balancer, target groups, security group
    }
    ```
 3. Click **Next**.
-4. Search for and select the managed policy **AmazonECSExpressInfrastructureRolePolicy**. If this managed policy is not available in your account, see the [ECS Express Mode IAM documentation](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-iam.html) for the inline policy to create instead.
-5. Click **Next**.
-6. Role name: `ecsExpressInfraRole`.
-7. Click **Create role**.
+4. Skip the managed policies page (click **Next** — we will add an inline policy after creation).
+5. Role name: `ecsExpressInfraRole`.
+6. Click **Create role**.
+7. Open the newly created role and click **Add permissions → Create inline policy**.
+8. Switch to the **JSON** editor and paste:
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Sid": "ELB",
+         "Effect": "Allow",
+         "Action": [
+           "elasticloadbalancing:CreateLoadBalancer",
+           "elasticloadbalancing:DeleteLoadBalancer",
+           "elasticloadbalancing:DescribeLoadBalancers",
+           "elasticloadbalancing:ModifyLoadBalancerAttributes",
+           "elasticloadbalancing:DescribeLoadBalancerAttributes",
+           "elasticloadbalancing:CreateTargetGroup",
+           "elasticloadbalancing:DeleteTargetGroup",
+           "elasticloadbalancing:DescribeTargetGroups",
+           "elasticloadbalancing:ModifyTargetGroupAttributes",
+           "elasticloadbalancing:DescribeTargetGroupAttributes",
+           "elasticloadbalancing:DescribeTargetHealth",
+           "elasticloadbalancing:CreateListener",
+           "elasticloadbalancing:DeleteListener",
+           "elasticloadbalancing:DescribeListeners",
+           "elasticloadbalancing:CreateRule",
+           "elasticloadbalancing:DeleteRule",
+           "elasticloadbalancing:DescribeRules",
+           "elasticloadbalancing:RegisterTargets",
+           "elasticloadbalancing:DeregisterTargets",
+           "elasticloadbalancing:AddTags",
+           "elasticloadbalancing:RemoveTags",
+           "elasticloadbalancing:DescribeTags"
+         ],
+         "Resource": "*"
+       },
+       {
+         "Sid": "EC2SecurityGroups",
+         "Effect": "Allow",
+         "Action": [
+           "ec2:CreateSecurityGroup",
+           "ec2:DeleteSecurityGroup",
+           "ec2:DescribeSecurityGroups",
+           "ec2:AuthorizeSecurityGroupIngress",
+           "ec2:RevokeSecurityGroupIngress",
+           "ec2:AuthorizeSecurityGroupEgress",
+           "ec2:RevokeSecurityGroupEgress",
+           "ec2:DescribeVpcs",
+           "ec2:DescribeSubnets",
+           "ec2:CreateTags",
+           "ec2:DeleteTags"
+         ],
+         "Resource": "*"
+       },
+       {
+         "Sid": "AutoScaling",
+         "Effect": "Allow",
+         "Action": [
+           "application-autoscaling:RegisterScalableTarget",
+           "application-autoscaling:DeregisterScalableTarget",
+           "application-autoscaling:DescribeScalableTargets",
+           "application-autoscaling:PutScalingPolicy",
+           "application-autoscaling:DeleteScalingPolicy",
+           "application-autoscaling:DescribeScalingPolicies"
+         ],
+         "Resource": "*"
+       },
+       {
+         "Sid": "ECS",
+         "Effect": "Allow",
+         "Action": [
+           "ecs:CreateService",
+           "ecs:UpdateService",
+           "ecs:DeleteService",
+           "ecs:DescribeServices",
+           "ecs:RegisterTaskDefinition",
+           "ecs:DeregisterTaskDefinition",
+           "ecs:DescribeTaskDefinition",
+           "ecs:CreateCluster",
+           "ecs:DescribeClusters"
+         ],
+         "Resource": "*"
+       },
+       {
+         "Sid": "CloudWatch",
+         "Effect": "Allow",
+         "Action": [
+           "logs:CreateLogGroup",
+           "logs:DescribeLogGroups"
+         ],
+         "Resource": "*"
+       },
+       {
+         "Sid": "IAMPassRole",
+         "Effect": "Allow",
+         "Action": "iam:PassRole",
+         "Resource": "*",
+         "Condition": {
+           "StringEquals": {
+             "iam:PassedToService": "ecs-tasks.amazonaws.com"
+           }
+         }
+       }
+     ]
+   }
+   ```
+9. Name the policy `ECSExpressInfraPolicy` and click **Create policy**.
 
 Or via the CLI:
 
@@ -159,10 +264,13 @@ aws iam create-role \
   --role-name ecsExpressInfraRole \
   --assume-role-policy-document file:///tmp/ecs-infra-trust.json
 
-aws iam attach-role-policy \
+aws iam put-role-policy \
   --role-name ecsExpressInfraRole \
-  --policy-arn arn:aws:iam::aws:policy/AmazonECSExpressInfrastructureRolePolicy
+  --policy-name ECSExpressInfraPolicy \
+  --policy-document file:///tmp/ecs-express-infra-policy.json
 ```
+
+Save the JSON policy above as `/tmp/ecs-express-infra-policy.json` before running the last command.
 
 #### c) Task role (optional — Bedrock mode only)
 
