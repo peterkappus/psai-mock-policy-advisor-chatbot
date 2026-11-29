@@ -81,11 +81,113 @@ docker push $AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com/ask-policy:latest
 
 ### 2. Create the IAM roles
 
-**Task execution role** — lets ECS pull images from ECR and write logs to CloudWatch. Create a role called `ecsTaskExecutionRole` with the trust policy for `ecs-tasks.amazonaws.com` and attach the managed policy `AmazonECSTaskExecutionRolePolicy`.
+You need two roles (three if using Bedrock mode). Create them in the AWS Console under **IAM → Roles → Create role**, or use the CLI commands below.
 
-**Infrastructure role** — lets ECS create and manage load balancers, target groups, security groups, and auto-scaling on your behalf. Create a role called `ecsExpressInfraRole` with the trust policy for `ecs.amazonaws.com` and attach permissions for Elastic Load Balancing, Application Auto Scaling, and EC2 security groups. See the [ECS Express Mode IAM documentation](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-iam.html) for the exact policy.
+#### a) Task execution role
 
-**Task role** (optional, Bedrock mode only) — lets the running container call Bedrock. Create a role with `ecs-tasks.amazonaws.com` trust and an inline policy granting `bedrock:InvokeModel` scoped to your approved model.
+This lets ECS pull images from ECR and write logs to CloudWatch.
+
+1. Go to **IAM → Roles → Create role**.
+2. Trusted entity type: **AWS service**.
+3. Use case: **Elastic Container Service → Elastic Container Service Task**.
+4. Click **Next**.
+5. Search for and select the managed policy **AmazonECSTaskExecutionRolePolicy**.
+6. Click **Next**.
+7. Role name: `ecsTaskExecutionRole`.
+8. Click **Create role**.
+
+Or via the CLI:
+
+```bash
+cat > /tmp/ecs-task-trust.json << 'TRUST'
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": {"Service": "ecs-tasks.amazonaws.com"},
+    "Action": "sts:AssumeRole"
+  }]
+}
+TRUST
+
+aws iam create-role \
+  --role-name ecsTaskExecutionRole \
+  --assume-role-policy-document file:///tmp/ecs-task-trust.json
+
+aws iam attach-role-policy \
+  --role-name ecsTaskExecutionRole \
+  --policy-arn arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+```
+
+#### b) Infrastructure role
+
+This lets ECS create and manage the load balancer, target groups, security groups, and auto-scaling on your behalf. It is used only during service create/update/delete operations.
+
+1. Go to **IAM → Roles → Create role**.
+2. Trusted entity type: **Custom trust policy**. Paste the following:
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Principal": {"Service": "ecs.amazonaws.com"},
+       "Action": "sts:AssumeRole"
+     }]
+   }
+   ```
+3. Click **Next**.
+4. Search for and select the managed policy **AmazonECSExpressInfrastructureRolePolicy**. If this managed policy is not available in your account, see the [ECS Express Mode IAM documentation](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-iam.html) for the inline policy to create instead.
+5. Click **Next**.
+6. Role name: `ecsExpressInfraRole`.
+7. Click **Create role**.
+
+Or via the CLI:
+
+```bash
+cat > /tmp/ecs-infra-trust.json << 'TRUST'
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": {"Service": "ecs.amazonaws.com"},
+    "Action": "sts:AssumeRole"
+  }]
+}
+TRUST
+
+aws iam create-role \
+  --role-name ecsExpressInfraRole \
+  --assume-role-policy-document file:///tmp/ecs-infra-trust.json
+
+aws iam attach-role-policy \
+  --role-name ecsExpressInfraRole \
+  --policy-arn arn:aws:iam::aws:policy/AmazonECSExpressInfrastructureRolePolicy
+```
+
+#### c) Task role (optional — Bedrock mode only)
+
+This lets the running container call Bedrock. Skip this if using simulation mode.
+
+1. Go to **IAM → Roles → Create role**.
+2. Trusted entity type: **AWS service**.
+3. Use case: **Elastic Container Service → Elastic Container Service Task**.
+4. Click **Next**. Skip the managed policies page (click **Next** again).
+5. Role name: `askPolicyTaskRole`.
+6. Click **Create role**.
+7. Open the newly created role and click **Add permissions → Create inline policy**.
+8. Switch to the **JSON** editor and paste:
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Action": "bedrock:InvokeModel",
+       "Resource": "arn:aws:bedrock:eu-west-2::foundation-model/*"
+     }]
+   }
+   ```
+   Narrow the `Resource` to your specific model ARN for production use.
+9. Name the policy `BedrockInvokeAccess` and click **Create policy**.
 
 ### 3. Create the Express service
 
